@@ -1,5 +1,14 @@
-#importar las funciones de los otros archivos .py
-from almacenamiento import cargar_datos
+#importar las funciones de los otros archivos .py y json
+
+import json
+
+from almacenamiento import (
+    cargar_datos,
+    registrar_consulta,
+    cargar_historial,
+    guardar_resultado,
+    cargar_resultado
+)
 
 from analizador import (
     buscar_registros,
@@ -11,6 +20,8 @@ from analizador import (
 
 #función principal del menú
 def mostrar_menu(partidos):
+    ultimo_resultado = None
+    nombre_ultimo_resultado = ""
     while True:
         print("\n" + "-" * 40)
         print("       FOOTLAB SCOUT & DETECTIVE")
@@ -23,7 +34,10 @@ def mostrar_menu(partidos):
         print("[ DETECTIVE ]")
         print("4. Filtrar partidos por goles")
         print("5. Comparar dos equipos")
-        print("6. Salir")
+        print("6. Consultar historial")
+        print("7. Guardar último resultado")
+        print("8. Recuperar resultado guardado")
+        print("9. Salir")
         print("-" * 40)
 
         opcion = input("Elige una opción: ")
@@ -31,6 +45,13 @@ def mostrar_menu(partidos):
         if opcion == "1":
             termino = input("Equipo que quieres buscar: ")
             resultados = buscar_registros(partidos, termino)
+            ultimo_resultado = {
+            "tipo": "Busqueda por equipo",
+            "criterio": termino,
+            "datos": resultados
+            }
+            nombre_ultimo_resultado = "busqueda_" + termino
+            registrar_consulta(termino, len(resultados))
 
             print("Registros encontrados:", len(resultados))
 
@@ -49,6 +70,22 @@ def mostrar_menu(partidos):
             )
 
             estadisticas = calcular_estadisticas(partidos, campo)
+            ultimo_resultado = {
+            "tipo": "Estadisticas",
+            "criterio": campo,
+            "datos": estadisticas
+            }
+            nombre_ultimo_resultado = "estadisticas_" + campo
+            cantidad = 0
+
+            for partido in partidos:
+                try:
+                    float(partido.get(campo, ""))
+                    cantidad += 1
+                except (ValueError, TypeError):
+                    continue
+
+            registrar_consulta("Estadísticas: " + campo, cantidad)
 
             if estadisticas is None:
                 print("No se encontraron valores numéricos para ese campo.")
@@ -61,6 +98,14 @@ def mostrar_menu(partidos):
         elif opcion == "3":
             equipo = input("Nombre exacto del equipo: ")
             informe = informe_equipo(partidos, equipo)
+            ultimo_resultado = {
+            "tipo": "Informe de equipo",
+            "criterio": equipo,
+            "datos": informe
+            }
+            nombre_ultimo_resultado = "informe_" + equipo
+            cantidad = informe["partidos"] if informe is not None else 0
+            registrar_consulta("Informe: " + equipo, cantidad)
 
             if informe is None:
                 print("No se encontraron partidos para ese equipo.")
@@ -86,6 +131,17 @@ def mostrar_menu(partidos):
             try:
                 minimo = int(input("Mínimo de goles totales: "))
                 resultados = filtrar_por_goles(partidos, minimo)
+                ultimo_resultado = {
+                "tipo": "Filtro por goles",
+                "criterio": minimo,
+                "datos": resultados
+                }
+
+                nombre_ultimo_resultado = "filtro_goles_" + str(minimo)
+                registrar_consulta(
+                "Filtro: mínimo " + str(minimo) + " goles",
+                len(resultados)
+                )
 
                 print("Partidos encontrados:", len(resultados))
 
@@ -108,6 +164,23 @@ def mostrar_menu(partidos):
 
             comparacion = comparar_equipos(
                 partidos, equipo1, equipo2
+            )
+            ultimo_resultado = {
+            "tipo": "Comparacion de equipos",
+            "criterio": equipo1 + " vs " + equipo2,
+            "datos": comparacion
+            }
+            nombre_ultimo_resultado = "comparacion_" + equipo1 + "_vs_" + equipo2
+            cantidad = 0
+
+            if comparacion is not None:
+                informe1 = informe_equipo(partidos, equipo1)
+                informe2 = informe_equipo(partidos, equipo2)
+                cantidad = informe1["partidos"] + informe2["partidos"]
+
+            registrar_consulta(
+            "Comparación: " + equipo1 + " vs " + equipo2,
+            cantidad
             )
 
             if comparacion is None:
@@ -143,11 +216,72 @@ def mostrar_menu(partidos):
                       round(comparacion["porcentaje1"], 2), "%")
                 print(comparacion["equipo2"] + ":",
                       round(comparacion["porcentaje2"], 2), "%")
-        #opcion 6, cerrar el programa con un break
+        #opcion 6, consultar historial de busqueda           
         elif opcion == "6":
+            historial = cargar_historial()
+
+            if len(historial) == 0:
+                print("Todavía no hay consultas registradas.")
+            else:
+                print("\n--- HISTORIAL DE CONSULTAS ---")
+
+                for registro in historial:
+                    print(
+                        registro["Fecha y hora"],
+                        "|",
+                        registro["Termino buscado"],
+                        "| Resultados:",
+                        registro["Cantidad de resultados"]
+                    )
+        #opcion 7, cerrar el programa con un break
+        elif opcion == "7":
+            if ultimo_resultado is None:
+                print("Primero debes realizar una consulta.")
+            else:
+                guardar_resultado(
+                    nombre_ultimo_resultado + ".json",
+                    ultimo_resultado
+                )
+
+        elif opcion == "8":
+            nombre_archivo = input(
+                "Nombre del archivo que deseas recuperar (sin .json): "
+            )
+
+            resultado = cargar_resultado(nombre_archivo + ".json")
+
+            if resultado is not None:
+                print("\n--- RESULTADO RECUPERADO ---")
+                print("Tipo:", resultado["tipo"])
+                print("Criterio:", resultado["criterio"])
+                datos = resultado["datos"]
+
+                if resultado["tipo"] in ["Busqueda por equipo", "Filtro por goles"]:
+                    print("\nPARTIDOS ENCONTRADOS:\n")
+
+                    for partido in datos:
+                        local = partido.get("Home Team", partido.get("HomeTeam", "?"))
+                        visitante = partido.get("AwayTeam", partido.get("Away Team", "?"))
+                        goles_local = partido.get("FTHG", "?")
+                        goles_visitante = partido.get("FTAG", "?")
+
+                        print(
+                            local,
+                            goles_local,
+                            "-",
+                            goles_visitante,
+                            visitante
+                        )
+                else:
+                    print(json.dumps(
+                        datos,
+                        indent=4,
+                        ensure_ascii=False
+                    ))
+
+        elif opcion == "9":
             print("Gracias por usar FOOTLAB.")
             break
-
 
         else:
             print("Opción no válida. Intenta nuevamente.")
